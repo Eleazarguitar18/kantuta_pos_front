@@ -45,6 +45,7 @@ import UsuariosRegister from "./modules/Administracion/Usuarios/components/Usuar
 import RecargasOperacion from "./modules/Recargas/pages/RecargasOperacion";
 import RecargasHistorialClientes from "./modules/Recargas/pages/RecargasHistorialClientes";
 import RecargasHistorialInyecciones from "./modules/Recargas/pages/RecargasHistorialInyecciones";
+import RecargasComisiones from "./modules/Recargas/pages/RecargasComisiones";
 import ReportesMain from "./modules/Reportes/components/ReportesMain";
 import ReporteCajaSelector from "./modules/Reportes/components/ReporteCajaSelector";
 import ReporteVentasRango from "./modules/Reportes/components/ReporteVentasRango";
@@ -124,6 +125,7 @@ export default function App() {
                   <Route path="operacion" element={<RecargasOperacion />} />
                   <Route path="historial-clientes" element={<RecargasHistorialClientes />} />
                   <Route path="historial-inyecciones" element={<RecargasHistorialInyecciones />} />
+                  <Route path="comisiones" element={<RecargasComisiones />} />
                 </Route>
 
                 {/* WhatsApp */}
