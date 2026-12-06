@@ -79,6 +79,7 @@ const navItems: NavItem[] = [
       // { name: "Cargar Operadora", path: "/recargas/operacion", pro: false },
       { name: "Historial de Ventas", path: "/recargas/historial-clientes", pro: false },
       { name: "Historial de Fondeos", path: "/recargas/historial-inyecciones", pro: false },
+      { name: "Historial de Comisiones", path: "/recargas/comisiones", pro: false },
     ],
   },
   {

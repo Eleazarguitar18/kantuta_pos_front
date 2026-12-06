@@ -5,7 +5,10 @@ import {
   RecargaCliente, 
   InyeccionOperadora, 
   CreateRecargaClienteDto, 
-  CreateInyeccionDto 
+  CreateInyeccionDto,
+  ComisionRecarga,
+  CreateComisionManualDto,
+  FiltroComisiones
 } from '../types';
 
 const getHeaders = () => ({
@@ -36,6 +39,21 @@ export const RecargasService = {
 
   async createInyeccion(data: CreateInyeccionDto): Promise<InyeccionOperadora> {
     const response = await axios.post(`${API_BASE_URL}/recargas/inyeccion`, data, { headers: getHeaders() });
+    return response.data;
+  },
+
+  async getComisiones(filtros?: FiltroComisiones): Promise<ComisionRecarga[]> {
+    const response = await axios.get(`${API_BASE_URL}/recargas/comisiones`, {
+      headers: getHeaders(),
+      params: filtros,
+    });
+    return response.data;
+  },
+
+  async createComisionManual(data: CreateComisionManualDto): Promise<ComisionRecarga> {
+    const response = await axios.post(`${API_BASE_URL}/recargas/comisiones-manuales`, data, {
+      headers: getHeaders(),
+    });
     return response.data;
   }
 };
