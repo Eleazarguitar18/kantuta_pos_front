@@ -15,12 +15,33 @@ import { HandCoins, ArrowDownRight, ArrowUpRight, CheckCircle2, Clock } from 'lu
 interface PrestamoCaja {
   id: number;
   monto: number;
+  monto_pagado?: number;
+  saldo_pendiente?: number;
   motivo: string;
   estado_prestamo: 'PENDIENTE' | 'PAGADO';
   fecha_prestamo: string;
   fecha_devolucion?: string;
   id_sesion_caja: number;
 }
+
+const obtenerMontoPagado = (prestamo: PrestamoCaja) => {
+  const pagado = Number(prestamo.monto_pagado ?? 0);
+  if (pagado > 0) return pagado;
+  return prestamo.estado_prestamo === 'PAGADO'
+    ? Number(prestamo.monto || 0)
+    : 0;
+};
+
+const obtenerSaldoPendiente = (prestamo: PrestamoCaja) => {
+  if (prestamo.estado_prestamo === 'PAGADO') return 0;
+  if (prestamo.saldo_pendiente !== undefined && prestamo.saldo_pendiente !== null) {
+    return Math.max(Number(prestamo.saldo_pendiente), 0);
+  }
+  return Math.max(
+    Number(prestamo.monto || 0) - obtenerMontoPagado(prestamo),
+    0,
+  );
+};
 
 export const PrestamosMain: React.FC = () => {
   const [prestamos, setPrestamos] = useState<PrestamoCaja[]>([]);
@@ -130,18 +151,46 @@ export const PrestamosMain: React.FC = () => {
       return;
     }
 
+    const saldoPendiente = obtenerSaldoPendiente(prestamo);
+    if (saldoPendiente <= 0) {
+      Swal.fire({
+        icon: 'info',
+        title: 'Préstamo pagado',
+        text: 'Este préstamo ya no tiene saldo pendiente.',
+      });
+      return;
+    }
+
     const confirm = await Swal.fire({
-      title: '¿Confirmar Devolución?',
-      text: `¿Confirma la devolución de Bs. ${Number(prestamo.monto).toFixed(2)} a la caja activa?`,
+      title: 'Registrar abono',
+      text: `Saldo pendiente: Bs. ${saldoPendiente.toFixed(2)}. Puede devolver una parte o el total a la caja activa.`,
+      input: 'number',
+      inputValue: saldoPendiente,
+      inputAttributes: {
+        min: '0.01',
+        max: String(saldoPendiente),
+        step: '0.01',
+      },
       icon: 'question',
       showCancelButton: true,
       confirmButtonColor: '#10b981',
       cancelButtonColor: '#6b7280',
-      confirmButtonText: 'Sí, registrar devolución',
+      confirmButtonText: 'Registrar abono',
       cancelButtonText: 'Cancelar',
+      inputValidator: (value) => {
+        const monto = Number(value);
+        if (!value || Number.isNaN(monto) || monto <= 0) {
+          return 'Ingrese un monto mayor a cero.';
+        }
+        if (monto - saldoPendiente > 0.001) {
+          return `El monto no puede superar el saldo pendiente de Bs. ${saldoPendiente.toFixed(2)}.`;
+        }
+        return null;
+      },
     });
 
     if (!confirm.isConfirmed) return;
+    const montoDevolucion = Number(confirm.value);
 
     setIsProcessingPago(true);
     try {
@@ -150,14 +199,19 @@ export const PrestamosMain: React.FC = () => {
         {
           id_sesion_caja: sesionActiva.id,
           id_user_update: user?.id || 0,
+          monto: montoDevolucion,
         },
         { headers: getHeaders() }
       );
 
+      const saldoRestante = Math.max(saldoPendiente - montoDevolucion, 0);
       Swal.fire({
         icon: 'success',
-        title: 'Devolución Exitosa',
-        text: `Se reingresó Bs. ${Number(prestamo.monto).toFixed(2)} al saldo de la caja activa.`,
+        title: saldoRestante <= 0.001 ? 'Préstamo Pagado' : 'Abono Registrado',
+        text:
+          saldoRestante <= 0.001
+            ? `Se reingresó el total a la caja activa.`
+            : `Se reingresaron Bs. ${montoDevolucion.toFixed(2)}. Saldo pendiente: Bs. ${saldoRestante.toFixed(2)}.`,
         timer: 2500,
         showConfirmButton: false,
       });
@@ -178,7 +232,7 @@ export const PrestamosMain: React.FC = () => {
 
   const totalPrestadoPendiente = prestamos
     .filter((p) => p.estado_prestamo === 'PENDIENTE')
-    .reduce((sum, p) => sum + Number(p.monto), 0);
+    .reduce((sum, p) => sum + obtenerSaldoPendiente(p), 0);
 
   return (
     <div className="space-y-6">
@@ -282,58 +336,80 @@ export const PrestamosMain: React.FC = () => {
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fecha Préstamo</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Motivo / Justificación</th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Monto Retirado</th>
+                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Pagado</th>
+                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Saldo Pendiente</th>
                   <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Estado</th>
                   <th className="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                {prestamos.map((p) => (
-                  <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                    <td className="px-4 py-3 text-sm font-semibold text-gray-800 dark:text-gray-200">#{p.id}</td>
-                    <td className="px-4 py-3 text-sm text-gray-500">
-                      {new Date(p.fecha_prestamo).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3 text-sm font-medium text-gray-800 dark:text-gray-200 max-w-xs">
-                      {p.motivo}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-right font-extrabold text-orange-600 dark:text-orange-400">
-                      Bs. {Number(p.monto).toFixed(2)}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                          p.estado_prestamo === 'PENDIENTE'
-                            ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400'
-                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400'
+                {prestamos.map((p) => {
+                  const montoPagado = obtenerMontoPagado(p);
+                  const saldoPendiente = obtenerSaldoPendiente(p);
+                  const esParcial = p.estado_prestamo === 'PENDIENTE' && montoPagado > 0;
+
+                  return (
+                    <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                      <td className="px-4 py-3 text-sm font-semibold text-gray-800 dark:text-gray-200">#{p.id}</td>
+                      <td className="px-4 py-3 text-sm text-gray-500">
+                        {new Date(p.fecha_prestamo).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3 text-sm font-medium text-gray-800 dark:text-gray-200 max-w-xs">
+                        {p.motivo}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-right font-extrabold text-orange-600 dark:text-orange-400">
+                        Bs. {Number(p.monto).toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-sm text-right font-bold text-emerald-600 dark:text-emerald-400">
+                        Bs. {montoPagado.toFixed(2)}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-sm text-right font-extrabold ${
+                          saldoPendiente > 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
                         }`}
                       >
-                        {p.estado_prestamo === 'PENDIENTE' ? <Clock className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                        {p.estado_prestamo}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      {p.estado_prestamo === 'PENDIENTE' ? (
-                        <Button
-                          variant="primary"
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 font-bold rounded-lg shadow-sm flex items-center justify-center gap-1 mx-auto"
-                          onClick={() => handleDevolverPrestamo(p)}
-                          disabled={isProcessingPago}
+                        Bs. {saldoPendiente.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
+                            p.estado_prestamo === 'PAGADO'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400'
+                              : esParcial
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400'
+                                : 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400'
+                          }`}
                         >
-                          <ArrowUpRight className="w-4 h-4" />
-                          Pagar / Devolver Dinero
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-gray-400 font-medium">
-                          Devuelto ({p.fecha_devolucion ? new Date(p.fecha_devolucion).toLocaleDateString() : 'OK'})
+                          {p.estado_prestamo === 'PAGADO' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                          {p.estado_prestamo === 'PAGADO' ? 'PAGADO' : esParcial ? 'PARCIAL' : 'PENDIENTE'}
                         </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {p.estado_prestamo === 'PENDIENTE' ? (
+                          <Button
+                            variant="primary"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 font-bold rounded-lg shadow-sm flex items-center justify-center gap-1 mx-auto"
+                            onClick={() => handleDevolverPrestamo(p)}
+                            disabled={isProcessingPago}
+                          >
+                            <ArrowUpRight className="w-4 h-4" />
+                            Abonar / Devolver
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-gray-400 font-medium">
+                            Devuelto ({p.fecha_devolucion ? new Date(p.fecha_devolucion).toLocaleDateString() : 'OK'})
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
 
                 {prestamos.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-gray-500">
+                    <td colSpan={8} className="py-8 text-center text-gray-500">
                       No hay préstamos ni salidas de caja registradas.
                     </td>
                   </tr>

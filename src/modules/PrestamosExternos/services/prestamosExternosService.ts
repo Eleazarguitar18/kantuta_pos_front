@@ -26,6 +26,8 @@ export interface PrestamoExterno {
   autorizadoPor?: string;
   autorizador?: AutorizadorPrestamoExterno | string;
   monto: number | string;
+  monto_pagado?: number | string;
+  saldo_pendiente?: number | string;
   motivo?: string;
   observacion?: string;
   estado?: EstadoPrestamoExterno;
@@ -84,10 +86,15 @@ export const PrestamosExternosService = {
     );
   },
 
-  async registrarDevolucion(id: number) {
+  async registrarDevolucion(id: number, monto?: number) {
     return await axios.post(
       `${API_BASE_URL}/prestamos-externos/${id}/pagar`,
-      { id_user_update: getUserId() },
+      {
+        id_user_update: getUserId(),
+        ...(monto !== undefined && monto !== null
+          ? { monto: Number(monto) }
+          : {}),
+      },
       { headers: getHeaders() },
     );
   },
