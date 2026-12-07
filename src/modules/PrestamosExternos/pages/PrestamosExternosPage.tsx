@@ -13,6 +13,25 @@ import { PrestamoExterno, PrestamosExternosService } from "../services/prestamos
 const obtenerEstado = (prestamo: PrestamoExterno) =>
   (prestamo.estado_prestamo || prestamo.estado || "PENDIENTE").toUpperCase();
 
+const obtenerMontoPagado = (prestamo: PrestamoExterno) => {
+  const pagado = Number(prestamo.monto_pagado ?? 0);
+  if (pagado > 0) return pagado;
+  return obtenerEstado(prestamo) === "PAGADO"
+    ? Number(prestamo.monto || 0)
+    : 0;
+};
+
+const obtenerSaldoPendiente = (prestamo: PrestamoExterno) => {
+  if (obtenerEstado(prestamo) === "PAGADO") return 0;
+  if (prestamo.saldo_pendiente !== undefined && prestamo.saldo_pendiente !== null) {
+    return Math.max(Number(prestamo.saldo_pendiente), 0);
+  }
+  return Math.max(
+    Number(prestamo.monto || 0) - obtenerMontoPagado(prestamo),
+    0,
+  );
+};
+
 const PrestamosExternosPage: React.FC = () => {
   const [prestamos, setPrestamos] = useState<PrestamoExterno[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,38 +90,76 @@ const PrestamosExternosPage: React.FC = () => {
 
   const resumen = useMemo(() => {
     const pendientes = prestamos.filter((prestamo) => obtenerEstado(prestamo) === "PENDIENTE");
-    const pagados = prestamos.filter((prestamo) => obtenerEstado(prestamo) === "PAGADO");
 
     return {
-      totalPrestadoActivo: pendientes.reduce((total, prestamo) => total + Number(prestamo.monto || 0), 0),
+      totalPrestadoActivo: pendientes.reduce(
+        (total, prestamo) => total + obtenerSaldoPendiente(prestamo),
+        0,
+      ),
       prestamosPendientes: pendientes.length,
-      totalDevuelto: pagados.reduce((total, prestamo) => total + Number(prestamo.monto || 0), 0),
+      totalDevuelto: prestamos.reduce(
+        (total, prestamo) => total + obtenerMontoPagado(prestamo),
+        0,
+      ),
     };
   }, [prestamos]);
 
   const handleRegistrarDevolucion = async (prestamo: PrestamoExterno) => {
     if (procesandoPago) return;
 
+    const saldoPendiente = obtenerSaldoPendiente(prestamo);
+    if (saldoPendiente <= 0) {
+      Swal.fire({
+        icon: "info",
+        title: "Préstamo pagado",
+        text: "Este préstamo ya no tiene saldo pendiente.",
+      });
+      return;
+    }
+
     const confirmacion = await Swal.fire({
-      title: "¿Registrar devolución?",
-      text: `Se marcará como pagado el préstamo de Bs. ${Number(prestamo.monto || 0).toFixed(2)}.`,
+      title: "Registrar abono",
+      text: `Saldo pendiente: Bs. ${saldoPendiente.toFixed(2)}. Puede abonar una parte o pagar el total.`,
+      input: "number",
+      inputValue: saldoPendiente,
+      inputAttributes: {
+        min: "0.01",
+        max: String(saldoPendiente),
+        step: "0.01",
+      },
       icon: "question",
       showCancelButton: true,
       confirmButtonColor: "#10b981",
       cancelButtonColor: "#6b7280",
-      confirmButtonText: "Sí, registrar pago",
+      confirmButtonText: "Registrar abono",
       cancelButtonText: "Cancelar",
+      inputValidator: (value) => {
+        const monto = Number(value);
+        if (!value || Number.isNaN(monto) || monto <= 0) {
+          return "Ingrese un monto mayor a cero.";
+        }
+        if (monto - saldoPendiente > 0.001) {
+          return `El monto no puede superar el saldo pendiente de Bs. ${saldoPendiente.toFixed(2)}.`;
+        }
+        return null;
+      },
     });
 
     if (!confirmacion.isConfirmed) return;
+    const monto = Number(confirmacion.value);
 
     setProcesandoPago(true);
     try {
-      await PrestamosExternosService.registrarDevolucion(prestamo.id);
+      await PrestamosExternosService.registrarDevolucion(prestamo.id, monto);
+      const saldoRestante = Math.max(saldoPendiente - monto, 0);
+
       await Swal.fire({
         icon: "success",
-        title: "Devolución registrada",
-        text: "El préstamo externo fue marcado como pagado.",
+        title: saldoRestante <= 0.001 ? "Préstamo pagado" : "Abono registrado",
+        text:
+          saldoRestante <= 0.001
+            ? "El préstamo externo fue pagado en su totalidad."
+            : `Abono registrado. Saldo pendiente: Bs. ${saldoRestante.toFixed(2)}.`,
         timer: 2200,
         showConfirmButton: false,
       });

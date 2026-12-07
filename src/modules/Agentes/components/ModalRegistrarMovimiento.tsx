@@ -49,6 +49,7 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
   // Operadores de la BD
   const [listaOperadores, setListaOperadores] = useState<Operador[]>([]);
   const [operadorId, setOperadorId] = useState<string>("");
+  const [nombreOperadorLibre, setNombreOperadorLibre] = useState<string>("");
   const [loadingOperadores, setLoadingOperadores] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -62,22 +63,10 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
           const ops = await AgentesService.getOperadores();
           if (isMounted) {
             setListaOperadores(ops);
-            // Si vino un operador inicial por props, seleccionarlo o buscar coincidencia
-            if (operadorInicial) {
-              const matched = ops.find(
-                (o) =>
-                  o.id === operadorInicial.id ||
-                  (o.nombre && o.nombre.toLowerCase() === operadorInicial.nombre_operador.toLowerCase()) ||
-                  (o.nombre_completo && o.nombre_completo.toLowerCase() === operadorInicial.nombre_operador.toLowerCase())
-              );
-              if (matched) {
-                setOperadorId(String(matched.id));
-              } else if (operadorInicial.id) {
-                setOperadorId(String(operadorInicial.id));
-              }
-            } else if (ops.length > 0) {
-              setOperadorId(String(ops[0].id));
-            }
+            // Cuando el modal viene de un deudor seleccionado se usa su nombre
+            // libre; en movimientos nuevos no se preselecciona a nadie (antes
+            // se seleccionaba el primer usuario, normalmente el admin).
+            setOperadorId("");
           }
         } catch (error) {
           console.error("Error al cargar lista de operadores:", error);
@@ -92,6 +81,8 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
       setTipoOperacion(tipoInicial);
       setOrigenFondo("BANCO");
       setMonto("");
+      setOperadorId("");
+      setNombreOperadorLibre(operadorInicial?.nombre_operador || "");
       if (operadorInicial) {
         setMotivo(
           tipoInicial === "PRESTAMO_OPERADOR"
@@ -112,11 +103,8 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
     setMonto("");
     setMotivo("");
     setOrigenFondo("BANCO");
-    if (listaOperadores.length > 0) {
-      setOperadorId(String(listaOperadores[0].id));
-    } else {
-      setOperadorId("");
-    }
+    setOperadorId("");
+    setNombreOperadorLibre("");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -137,7 +125,28 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
       return;
     }
 
-    if (!operadorId) {
+    const saldoPendienteDeudor = Number(operadorInicial?.monto_pendiente || 0);
+    if (
+      tipoOperacion === "COBRO_OPERADOR" &&
+      saldoPendienteDeudor > 0 &&
+      montoNum - saldoPendienteDeudor > 0.001
+    ) {
+      Swal.fire({
+        icon: "warning",
+        title: "Monto excedido",
+        text: `El cobro no puede superar el saldo pendiente de Bs. ${formatMonto(saldoPendienteDeudor)}.`,
+        confirmButtonColor: "#3b82f6",
+        heightAuto: false,
+        customClass: {
+          container: "z-[99999]",
+        },
+      });
+      return;
+    }
+
+    const nombreDeudorSeleccionado = operadorInicial?.nombre_operador?.trim() || "";
+
+    if (!nombreDeudorSeleccionado && !operadorId) {
       Swal.fire({
         icon: "warning",
         title: "Operador requerido",
@@ -153,10 +162,11 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
 
     const opSeleccionado = listaOperadores.find((op) => String(op.id) === String(operadorId));
     const nombreOpFinal =
+      nombreDeudorSeleccionado ||
+      nombreOperadorLibre.trim() ||
       opSeleccionado?.nombre_completo ||
       opSeleccionado?.nombre ||
       opSeleccionado?.usuario ||
-      operadorInicial?.nombre_operador ||
       "Operador";
 
     if (!motivo.trim()) {
@@ -205,7 +215,9 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
         try {
           const tipoPayload = tipoOperacion === "PRESTAMO_OPERADOR" ? "PRESTAMO" : "COBRO";
           const bancoIdNum = Number(bancoActivo?.id) || 0;
-          const operadorIdNum = Number(operadorId) || 0;
+          // Si el cobro/préstamo viene de un deudor seleccionado usamos su
+          // nombre libre; el id de la deuda no es el id de un usuario.
+          const operadorIdNum = nombreDeudorSeleccionado ? 0 : Number(operadorId) || 0;
           const motivoLimpio = motivo.trim();
 
           const payload = {
@@ -341,45 +353,79 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
             />
           </div>
 
-          {/* SELECCIÓN DE OPERADOR REAL DESDE LA BD */}
+          {/* OPERADOR / DEUDOR SELECCIONADO */}
           <div>
             <div className="flex items-center justify-between mb-1">
               <Label htmlFor="operador_select">
-                Operador * {loadingOperadores && <span className="text-xs text-indigo-500 font-normal">(Cargando...)</span>}
+                {operadorInicial ? "Deudor seleccionado" : "Operador *"}{" "}
+                {!operadorInicial && loadingOperadores && (
+                  <span className="text-xs text-indigo-500 font-normal">(Cargando...)</span>
+                )}
               </Label>
             </div>
 
-            <div className="relative">
-              <select
-                id="operador_select"
-                value={operadorId}
-                onChange={(e) => setOperadorId(e.target.value)}
-                disabled={isSubmitting || loadingOperadores}
-                className="w-full h-11 appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 pr-11 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                required
-              >
-                <option value="" className="text-gray-500">
-                  {loadingOperadores ? "Cargando operadores..." : "Seleccione un operador..."}
-                </option>
-                {listaOperadores.map((op) => {
-                  const nombreDisplay =
-                    op.nombre_completo ||
-                    op.nombre ||
-                    op.usuario ||
-                    `Operador #${op.id}`;
-                  const extra = op.ci ? ` (CI: ${op.ci})` : op.rol ? ` (${op.rol})` : "";
-                  return (
-                    <option key={op.id} value={op.id} className="text-gray-900 dark:text-white dark:bg-gray-800">
-                      {nombreDisplay}{extra}
+            {operadorInicial ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 dark:border-indigo-800 dark:bg-indigo-950/30">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+                    <User className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-indigo-900 dark:text-indigo-100">
+                      {operadorInicial.nombre_operador}
+                    </p>
+                    {(operadorInicial.ci || operadorInicial.telefono) && (
+                      <p className="text-[11px] text-indigo-600 dark:text-indigo-300">
+                        {operadorInicial.ci ? `CI: ${operadorInicial.ci}` : ""}
+                        {operadorInicial.ci && operadorInicial.telefono ? " • " : ""}
+                        {operadorInicial.telefono ? `Tel: ${operadorInicial.telefono}` : ""}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Saldo pendiente actual:{" "}
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                    Bs. {formatMonto(operadorInicial.monto_pendiente)}
+                  </span>
+                  {tipoOperacion === "COBRO_OPERADOR" && " · Puede registrar un abono parcial."}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <select
+                    id="operador_select"
+                    value={operadorId}
+                    onChange={(e) => setOperadorId(e.target.value)}
+                    disabled={isSubmitting || loadingOperadores}
+                    className="w-full h-11 appearance-none rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 pr-11 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-indigo-500 focus:outline-hidden focus:ring-1 focus:ring-indigo-500/20 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                    required
+                  >
+                    <option value="" className="text-gray-500">
+                      {loadingOperadores ? "Cargando operadores..." : "Seleccione un operador..."}
                     </option>
-                  );
-                })}
-              </select>
-            </div>
-            {listaOperadores.length === 0 && !loadingOperadores && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
-                No se encontraron operadores registrados en el sistema.
-              </p>
+                    {listaOperadores.map((op) => {
+                      const nombreDisplay =
+                        op.nombre_completo ||
+                        op.nombre ||
+                        op.usuario ||
+                        `Operador #${op.id}`;
+                      const extra = op.ci ? ` (CI: ${op.ci})` : op.rol ? ` (${op.rol})` : "";
+                      return (
+                        <option key={op.id} value={op.id} className="text-gray-900 dark:text-white dark:bg-gray-800">
+                          {nombreDisplay}{extra}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+                {listaOperadores.length === 0 && !loadingOperadores && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1">
+                    No se encontraron operadores registrados en el sistema.
+                  </p>
+                )}
+              </>
             )}
           </div>
 
@@ -425,7 +471,7 @@ export const ModalRegistrarMovimiento: React.FC<ModalRegistrarMovimientoProps> =
           <Button
             variant="primary"
             type="submit"
-            disabled={isSubmitting || monto === "" || Number(monto) <= 0 || !operadorId}
+            disabled={isSubmitting || monto === "" || Number(monto) <= 0 || (!operadorInicial && !operadorId)}
             className={`font-bold px-5 text-white ${
               isSubmitting
                 ? "bg-gray-400 cursor-not-allowed"
